@@ -3,6 +3,7 @@ import logging
 from fastapi import Depends, HTTPException, status, Header, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from redis.asyncio import Redis
+from motor.motor_asyncio import AsyncIOMotorDatabase
 from app.core.security import verify_token
 from app.core.database import get_database
 from app.core.redis_client import get_redis_client
@@ -13,7 +14,6 @@ from bson import ObjectId
 from bson.errors import InvalidId
 
 if TYPE_CHECKING:
-    from motor.motor_asyncio import AsyncIOMotorDatabase
     from app.services import MembershipService, OrganizationService
 
 
@@ -335,4 +335,12 @@ def get_common_services(
     organization: Any = Depends(get_organization_service),
 ) -> CommonServices:
     """Get common services dependency."""
-    return CommonServices(cache, membership, organization) 
+    return CommonServices(cache, membership, organization)
+
+
+async def get_http_logger_service(
+    db: AsyncIOMotorDatabase = Depends(get_database)
+) -> "HttpRequestLoggerService":
+    """Get HTTP logger service dependency."""
+    from app.services.http_logger_service import HttpRequestLoggerService
+    return HttpRequestLoggerService(db) 

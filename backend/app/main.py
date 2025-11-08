@@ -1,11 +1,21 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
 import logging
 
 from app.core.config import settings
 from app.core.database import database
 from app.core.redis_client import init_redis_pool, close_redis_pool, RedisHealthCheck
+from app.core.middleware import LogHttpRequestsMiddleware
+from app.core.exception_handlers import (
+    validation_exception_handler,
+    http_exception_handler,
+    starlette_http_exception_handler,
+    general_exception_handler
+)
 from app.routers import contacts, deals, activities, dashboard, auth, organizations, invites, memberships
 
 
@@ -86,6 +96,14 @@ def create_application() -> FastAPI:
         allow_methods=settings.ALLOWED_METHODS,
         allow_headers=settings.ALLOWED_HEADERS,
     )
+    
+    # Add HTTP request logging middleware
+    app.add_middleware(LogHttpRequestsMiddleware)
+
+    # Register exception handlers
+    app.add_exception_handler(RequestValidationError, validation_exception_handler)
+    app.add_exception_handler(StarletteHTTPException, starlette_http_exception_handler)
+    app.add_exception_handler(Exception, general_exception_handler)
 
     # Include routers
     app.include_router(auth.router, prefix=settings.API_PREFIX)

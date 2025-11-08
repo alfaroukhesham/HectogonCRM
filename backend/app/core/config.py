@@ -88,6 +88,11 @@ class Settings:
     
     # Logging
     LOG_LEVEL: str = os.environ.get('LOG_LEVEL', 'INFO')
+    
+    # HTTP Request Logging settings
+    HTTP_LOG_RESPONSE: bool = os.environ.get('HTTP_LOG_RESPONSE', 'true').lower() == 'true'
+    HTTP_LOG_RETENTION_DAYS: int = int(os.environ.get('HTTP_LOG_RETENTION_DAYS', '7'))
+    REPORT_ROUTES: List[str] = os.environ.get('REPORT_ROUTES', '').split(',') if os.environ.get('REPORT_ROUTES') else []
 
     def __post_init__(self):
         """Validate configuration after initialization."""
