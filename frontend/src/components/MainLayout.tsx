@@ -64,7 +64,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           </div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-4">No Organization Found</h1>
           <p className="text-gray-600 dark:text-gray-400 mb-6">
-            Please create or join an organization to continue using TinyCRM.
+            Please create or join an organization to continue using HectogonCRM.
           </p>
           <button
             onClick={() => window.location.href = '/organizations'}
@@ -102,7 +102,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({ children }) => {
           <div className="max-w-7xl mx-auto py-4 px-4 sm:px-6 lg:px-8">
             <div className="flex justify-between items-center">
               <p className="text-sm text-gray-500 dark:text-gray-400">
-                © 2024 TinyCRM. Built with React & TypeScript.
+                © 2026 HectogonCRM. Built with React & TypeScript.
               </p>
               <div className="flex space-x-4">
                 <a href="#" className="text-sm text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 transition-colors">

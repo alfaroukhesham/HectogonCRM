@@ -1,7 +1,8 @@
 from typing import List, Optional
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 
+from app.core.responses import create_success_response
 from app.core.dependencies import (
     get_current_active_user, get_organization_context, require_org_admin,
     get_membership_service, get_cache_service
@@ -18,9 +19,10 @@ router = APIRouter(prefix="/memberships", tags=["memberships"])
 logger = logging.getLogger(__name__)
 
 
-@router.get("/", response_model=List[UserMembershipResponse])
+@router.get("/")
 async def get_organization_members(
-    status: Optional[MembershipStatus] = None,
+    request: Request,
+    member_status: Optional[MembershipStatus] = None,
     org_context: tuple[str, MembershipRole] = Depends(get_organization_context),
     membership_service: MembershipService = Depends(get_membership_service)
 ):
@@ -34,11 +36,19 @@ async def get_organization_members(
             detail="Insufficient permissions to view members"
         )
     
-    return await membership_service.get_organization_members(org_id, status)
+    members = await membership_service.get_organization_members(org_id, member_status)
+    members_data = [m.dict() for m in members]
+    
+    return create_success_response(
+        data=members_data,
+        message=f"Retrieved {len(members_data)} members",
+        request=request
+    )
 
 
-@router.get("/{membership_id}", response_model=MembershipResponse)
+@router.get("/{membership_id}")
 async def get_membership(
+    request: Request,
     membership_id: str,
     org_context: tuple[str, MembershipRole] = Depends(get_organization_context),
     membership_service: MembershipService = Depends(get_membership_service)
@@ -67,11 +77,16 @@ async def get_membership(
             detail="You don't have access to this membership"
         )
     
-    return MembershipResponse(**membership.dict())
+    return create_success_response(
+        data=MembershipResponse(**membership.dict()).dict(),
+        message="Membership retrieved successfully",
+        request=request
+    )
 
 
-@router.put("/{membership_id}", response_model=MembershipResponse)
+@router.put("/{membership_id}")
 async def update_membership(
+    request: Request,
     membership_id: str,
     membership_data: MembershipUpdate,
     current_user: User = Depends(get_current_active_user),
@@ -118,11 +133,16 @@ async def update_membership(
     except Exception as cache_error:
         logger.warning(f"Failed to invalidate membership cache for user {existing_membership.user_id} in org {existing_membership.organization_id}: {cache_error}. Membership update succeeded anyway.")
     
-    return MembershipResponse(**membership.dict())
+    return create_success_response(
+        data=MembershipResponse(**membership.dict()).dict(),
+        message="Membership updated successfully",
+        request=request
+    )
 
 
 @router.delete("/{membership_id}")
 async def remove_member(
+    request: Request,
     membership_id: str,
     current_user: User = Depends(get_current_active_user),
     org_context: tuple[str, MembershipRole] = Depends(require_org_admin),
@@ -178,11 +198,16 @@ async def remove_member(
     except Exception as cache_error:
         logger.warning(f"Failed to invalidate membership cache for user {existing_membership.user_id}: {cache_error}. Member removal succeeded anyway.")
     
-    return {"message": "Member removed successfully"}
+    return create_success_response(
+        data={"id": membership_id},
+        message="Member removed successfully",
+        request=request
+    )
 
 
 @router.post("/leave")
 async def leave_organization(
+    request: Request,
     current_user: User = Depends(get_current_active_user),
     org_context: tuple[str, MembershipRole] = Depends(get_organization_context),
     membership_service: MembershipService = Depends(get_membership_service),
@@ -219,9 +244,13 @@ async def leave_organization(
     
     # Best-effort cache invalidation; don't block leaving organization on cache errors
     try:
-        await cache_service.invalidate_user_membership(current_user.id, organization_id)
-        logger.info(f"Successfully invalidated membership cache for user {current_user.id} in org {organization_id} after leaving organization")
+        await cache_service.invalidate_user_membership(current_user.id, org_id)
+        logger.info(f"Successfully invalidated membership cache for user {current_user.id} in org {org_id} after leaving organization")
     except Exception as cache_error:
-        logger.warning(f"Failed to invalidate membership cache for user {current_user.id} in org {organization_id}: {cache_error}. Leaving organization succeeded anyway.")
+        logger.warning(f"Failed to invalidate membership cache for user {current_user.id} in org {org_id}: {cache_error}. Leaving organization succeeded anyway.")
     
-    return {"message": "Successfully left the organization"} 
+    return create_success_response(
+        data={"organization_id": org_id},
+        message="Successfully left the organization",
+        request=request
+    )

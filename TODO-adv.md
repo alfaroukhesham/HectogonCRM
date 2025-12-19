@@ -1,4 +1,4 @@
-# TinyCRM Advanced Enterprise Features TODO List
+# HectogonCRM Advanced Enterprise Features TODO List
 
 ## 🔧 Critical Missing Enterprise Features
 

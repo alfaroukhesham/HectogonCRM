@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
+from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks, Request
 from typing import List, Optional
 from datetime import datetime, timezone
 
@@ -6,6 +6,7 @@ from app.models.deal import Deal, DealCreate, DealUpdate, DealStage
 from app.models.user import User
 from app.models.membership import MembershipRole, OrganizationContext
 from app.core.database import get_database
+from app.core.responses import create_success_response
 from app.core.dependencies import (
     get_current_active_user, get_organization_context,
     require_org_editor, require_org_viewer, get_common_services, CommonServices
@@ -19,8 +20,9 @@ router = APIRouter(
 )
 
 
-@router.post("/", response_model=Deal)
+@router.post("/")
 async def create_deal(
+    request: Request,
     deal: DealCreate,
     background_tasks: BackgroundTasks,
     org_context: OrganizationContext = Depends(require_org_editor),
@@ -38,11 +40,16 @@ async def create_deal(
     # Schedule cache invalidation as background task (deal creation affects dashboard counts)
     background_tasks.add_task(services.cache.invalidate_dashboard_stats, organization_id)
     
-    return deal_obj
+    return create_success_response(
+        data=deal_obj.dict(),
+        message="Deal created successfully",
+        request=request
+    )
 
 
-@router.get("/", response_model=List[Deal])
+@router.get("/")
 async def get_deals(
+    request: Request,
     stage: Optional[DealStage] = None,
     org_context: OrganizationContext = Depends(require_org_viewer),
     db=Depends(get_database)
@@ -55,11 +62,18 @@ async def get_deals(
         query["stage"] = stage
     
     deals = await db.deals.find(query).sort("created_at", -1).to_list(1000)
-    return [Deal(**deal) for deal in deals]
+    deals_list = [Deal(**deal).dict() for deal in deals]
+    
+    return create_success_response(
+        data=deals_list,
+        message=f"Retrieved {len(deals_list)} deals",
+        request=request
+    )
 
 
-@router.get("/{deal_id}", response_model=Deal)
+@router.get("/{deal_id}")
 async def get_deal(
+    request: Request,
     deal_id: str,
     org_context: OrganizationContext = Depends(require_org_viewer),
     db=Depends(get_database)
@@ -73,11 +87,17 @@ async def get_deal(
     })
     if not deal:
         raise HTTPException(status_code=404, detail="Deal not found")
-    return Deal(**deal)
+    
+    return create_success_response(
+        data=Deal(**deal).dict(),
+        message="Deal retrieved successfully",
+        request=request
+    )
 
 
-@router.put("/{deal_id}", response_model=Deal)
+@router.put("/{deal_id}")
 async def update_deal(
+    request: Request,
     deal_id: str,
     deal: DealUpdate,
     background_tasks: BackgroundTasks,
@@ -109,11 +129,17 @@ async def update_deal(
         "id": deal_id,
         "organization_id": organization_id
     })
-    return Deal(**updated_deal)
+    
+    return create_success_response(
+        data=Deal(**updated_deal).dict(),
+        message="Deal updated successfully",
+        request=request
+    )
 
 
 @router.delete("/{deal_id}")
 async def delete_deal(
+    request: Request,
     deal_id: str,
     background_tasks: BackgroundTasks,
     org_context: OrganizationContext = Depends(require_org_editor),
@@ -133,4 +159,8 @@ async def delete_deal(
     # Schedule cache invalidation as background task (deal deletion affects dashboard counts)
     background_tasks.add_task(services.cache.invalidate_dashboard_stats, organization_id)
     
-    return {"message": "Deal deleted successfully"} 
+    return create_success_response(
+        data={"id": deal_id},
+        message="Deal deleted successfully",
+        request=request
+    )

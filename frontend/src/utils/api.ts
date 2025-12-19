@@ -8,7 +8,10 @@ import {
   OrganizationMembership,
   Invitation,
   InvitationCreateRequest,
-  MembershipRole
+  MembershipRole,
+  ApiResponse,
+  ErrorDetail,
+  isEnvelopeResponse
 } from '../types';
 import { AuthStorage } from './auth';
 import { 
@@ -25,7 +28,7 @@ import {
 } from '../types/auth';
 
 const BACKEND_URL = (import.meta as any).env?.VITE_BACKEND_URL || 'http://localhost:8000';
-const BASE_URL = `${BACKEND_URL}/api`;
+const BASE_URL = `${BACKEND_URL}/api/v1`;
 
 // Storage abstraction interface
 interface StorageAdapter {
@@ -54,7 +57,7 @@ class ApiError extends Error {
   constructor(
     public status: number, 
     message: string, 
-    public validationErrors?: any[]
+    public validationErrors?: ErrorDetail[]
   ) {
     super(message);
     this.name = 'ApiError';
@@ -107,6 +110,27 @@ class ApiClient {
     }
   }
 
+  /**
+   * Extract data from envelope response.
+   * All API responses are now wrapped in an envelope format with:
+   * { success: boolean, data: T, message?: string, errors?: ErrorDetail[], meta: {...} }
+   */
+  private extractDataFromEnvelope<T>(responseData: any): T {
+    // Check if this is an envelope response
+    if (isEnvelopeResponse<T>(responseData)) {
+      if (!responseData.success) {
+        // If the response indicates failure, throw an error
+        const errorMessage = responseData.message || 'Request failed';
+        const validationErrors = responseData.errors;
+        throw new ApiError(400, errorMessage, validationErrors);
+      }
+      // Return the data from the envelope
+      return responseData.data as T;
+    }
+    // If not an envelope response (shouldn't happen with v1 API), return as-is
+    return responseData as T;
+  }
+
   private async request<T>(
     endpoint: string,
     options: RequestInit = {}
@@ -146,12 +170,8 @@ class ApiClient {
       };
     }
 
-
-
     try {
       const response = await fetch(url, config);
-      
-
       
       // Handle 401 errors - try to refresh token
       if (response.status === 401 && authTokens?.refresh_token && !endpoint.includes('/auth/refresh')) {
@@ -164,9 +184,10 @@ class ApiClient {
           };
           const retryResponse = await fetch(url, config);
           if (!retryResponse.ok) {
-            this.handleErrorResponse(retryResponse);
+            await this.handleErrorResponse(retryResponse);
           }
-          return retryResponse.json();
+          const retryData = await retryResponse.json();
+          return this.extractDataFromEnvelope<T>(retryData);
         }
       }
 
@@ -174,7 +195,8 @@ class ApiClient {
         await this.handleErrorResponse(response);
       }
 
-      return response.json();
+      const responseData = await response.json();
+      return this.extractDataFromEnvelope<T>(responseData);
     } catch (error) {
       if (error instanceof ApiError) {
         throw error;
@@ -185,15 +207,29 @@ class ApiClient {
 
   private async handleErrorResponse(response: Response): Promise<never> {
     let errorMessage = `HTTP ${response.status}`;
-    let validationErrors: any[] | undefined;
+    let validationErrors: ErrorDetail[] | undefined;
     
     try {
       const errorData = await response.json();
-      errorMessage = errorData.detail || errorData.message || errorMessage;
       
-      // Handle validation errors (HTTP 422)
-      if (response.status === 422 && errorData.detail && Array.isArray(errorData.detail)) {
-        validationErrors = errorData.detail;
+      // Handle envelope error format
+      if (isEnvelopeResponse(errorData)) {
+        errorMessage = errorData.message || 'Request failed';
+        if (errorData.errors && Array.isArray(errorData.errors)) {
+          validationErrors = errorData.errors;
+        }
+      } else {
+        // Handle legacy error format
+        errorMessage = errorData.detail || errorData.message || errorMessage;
+        
+        // Handle validation errors (HTTP 422)
+        if (response.status === 422 && errorData.detail && Array.isArray(errorData.detail)) {
+          validationErrors = errorData.detail.map((err: any) => ({
+            message: err.msg || err.message || String(err),
+            field: err.loc ? err.loc.join('.') : undefined,
+            type: err.type || 'validation_error'
+          }));
+        }
       }
     } catch (e) {
       // If we can't parse the error response, use the status text
@@ -233,13 +269,13 @@ class ApiClient {
   }
 
   async logout(): Promise<void> {
-    return this.request<void>('/auth/logout', {
+    await this.request<any>('/auth/logout', {
       method: 'POST',
     });
   }
 
   async logoutAll(): Promise<void> {
-    return this.request<void>('/auth/logout-all', {
+    await this.request<any>('/auth/logout-all', {
       method: 'POST',
     });
   }
@@ -250,39 +286,45 @@ class ApiClient {
 
   // Password management endpoints
   async forgotPassword(data: PasswordResetRequest): Promise<{ message: string }> {
-    return this.request<{ message: string }>('/auth/forgot-password', {
+    // The message is now in the envelope, we extract it from there
+    await this.request<null>('/auth/forgot-password', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    return { message: 'If the email exists, a reset link has been sent' };
   }
 
   async resetPassword(data: PasswordResetConfirm): Promise<{ message: string }> {
-    return this.request<{ message: string }>('/auth/reset-password', {
+    await this.request<null>('/auth/reset-password', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    return { message: 'Password reset successfully' };
   }
 
   async changePassword(data: PasswordChange): Promise<{ message: string }> {
-    return this.request<{ message: string }>('/auth/change-password', {
+    await this.request<null>('/auth/change-password', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    return { message: 'Password changed successfully' };
   }
 
   // Email verification endpoints
   async verifyEmail(data: EmailVerificationConfirm): Promise<{ message: string }> {
-    return this.request<{ message: string }>('/auth/verify-email', {
+    await this.request<null>('/auth/verify-email', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    return { message: 'Email verified successfully' };
   }
 
   async resendVerification(data: EmailVerificationRequest): Promise<{ message: string }> {
-    return this.request<{ message: string }>('/auth/resend-verification', {
+    await this.request<null>('/auth/resend-verification', {
       method: 'POST',
       body: JSON.stringify(data),
     });
+    return { message: 'Verification email sent' };
   }
 
   // OAuth endpoints
@@ -296,7 +338,7 @@ class ApiClient {
       params.append('redirect_uri', redirectUri);
     }
     
-    return this.request<{ authorization_url: string; state: string }>(`/auth/login/${provider}?${params}`);
+    return this.request<{ authorization_url: string; state: string }>(`/auth/oauth/${provider}?${params}`);
   }
 
   // Organization endpoints
@@ -323,7 +365,7 @@ class ApiClient {
   }
 
   async deleteOrganization(id: string): Promise<void> {
-    return this.request<void>(`/organizations/${id}`, {
+    await this.request<any>(`/organizations/${id}`, {
       method: 'DELETE',
     });
   }
@@ -340,21 +382,24 @@ class ApiClient {
     });
   }
 
-  async acceptInvitation(token: string): Promise<{ message: string }> {
-    return this.request<{ message: string }>(`/invites/accept/${token}`, {
+  async acceptInvitation(code: string): Promise<{ message: string; organization_id: string }> {
+    return this.request<{ message: string; organization_id: string }>('/invites/accept', {
       method: 'POST',
+      body: JSON.stringify({ code }),
     });
   }
 
   async declineInvitation(token: string): Promise<{ message: string }> {
-    return this.request<{ message: string }>(`/invites/decline/${token}`, {
+    await this.request<any>(`/invites/decline/${token}`, {
       method: 'POST',
     });
+    return { message: 'Invitation declined' };
   }
   
   async revokeInvitation(inviteId: string): Promise<void> {
-    return this.request<void>(`/invites/${inviteId}/revoke`, {
+    await this.request<any>(`/invites/${inviteId}/revoke`, {
       method: 'POST',
+      body: JSON.stringify({}),
     });
   }
 
@@ -371,7 +416,7 @@ class ApiClient {
   }
 
   async removeMember(membershipId: string): Promise<void> {
-    return this.request<void>(`/memberships/${membershipId}`, {
+    await this.request<any>(`/memberships/${membershipId}`, {
       method: 'DELETE',
     });
   }
@@ -386,88 +431,88 @@ class ApiClient {
   }
 
   // Contact endpoints
-  async getContacts(): Promise<any[]> {
-    return this.request<any[]>('/contacts/');
+  async getContacts(): Promise<Contact[]> {
+    return this.request<Contact[]>('/contacts/');
   }
 
-  async getContact(id: string): Promise<any> {
-    return this.request<any>(`/contacts/${id}`);
+  async getContact(id: string): Promise<Contact> {
+    return this.request<Contact>(`/contacts/${id}`);
   }
 
-  async createContact(contact: any): Promise<any> {
-    return this.request<any>('/contacts/', {
+  async createContact(contact: any): Promise<Contact> {
+    return this.request<Contact>('/contacts/', {
       method: 'POST',
       body: JSON.stringify(contact),
     });
   }
 
-  async updateContact(id: string, contact: any): Promise<any> {
-    return this.request<any>(`/contacts/${id}`, {
+  async updateContact(id: string, contact: any): Promise<Contact> {
+    return this.request<Contact>(`/contacts/${id}`, {
       method: 'PUT',
       body: JSON.stringify(contact),
     });
   }
 
   async deleteContact(id: string): Promise<void> {
-    return this.request<void>(`/contacts/${id}`, {
+    await this.request<any>(`/contacts/${id}`, {
       method: 'DELETE',
     });
   }
 
   // Deal endpoints
-  async getDeals(): Promise<any[]> {
-    return this.request<any[]>('/deals/');
+  async getDeals(): Promise<Deal[]> {
+    return this.request<Deal[]>('/deals/');
   }
 
-  async getDeal(id: string): Promise<any> {
-    return this.request<any>(`/deals/${id}`);
+  async getDeal(id: string): Promise<Deal> {
+    return this.request<Deal>(`/deals/${id}`);
   }
 
-  async createDeal(deal: any): Promise<any> {
-    return this.request<any>('/deals/', {
+  async createDeal(deal: any): Promise<Deal> {
+    return this.request<Deal>('/deals/', {
       method: 'POST',
       body: JSON.stringify(deal),
     });
   }
 
-  async updateDeal(id: string, deal: any): Promise<any> {
-    return this.request<any>(`/deals/${id}`, {
+  async updateDeal(id: string, deal: any): Promise<Deal> {
+    return this.request<Deal>(`/deals/${id}`, {
       method: 'PUT',
       body: JSON.stringify(deal),
     });
   }
 
   async deleteDeal(id: string): Promise<void> {
-    return this.request<void>(`/deals/${id}`, {
+    await this.request<any>(`/deals/${id}`, {
       method: 'DELETE',
     });
   }
 
   // Activity endpoints
-  async getActivities(): Promise<any[]> {
-    return this.request<any[]>('/activities/');
+  async getActivities(): Promise<Activity[]> {
+    return this.request<Activity[]>('/activities/');
   }
 
-  async getActivity(id: string): Promise<any> {
-    return this.request<any>(`/activities/${id}`);
+  async getActivity(id: string): Promise<Activity> {
+    return this.request<Activity>(`/activities/${id}`);
   }
 
-  async createActivity(activity: any): Promise<any> {
-    return this.request<any>('/activities/', {
+  async createActivity(activity: any): Promise<Activity> {
+    return this.request<Activity>('/activities/', {
       method: 'POST',
       body: JSON.stringify(activity),
     });
   }
 
-  async updateActivity(id: string, activity: any): Promise<any> {
-    return this.request<any>(`/activities/${id}`, {
+  async updateActivity(id: string, activity: any): Promise<Activity> {
+    return this.request<Activity>(`/activities/${id}`, {
       method: 'PUT',
       body: JSON.stringify(activity),
     });
   }
 
   async deleteActivity(id: string): Promise<void> {
-    return this.request<void>(`/activities/${id}`, {
+    await this.request<any>(`/activities/${id}`, {
       method: 'DELETE',
     });
   }
@@ -476,4 +521,4 @@ class ApiClient {
 // Export singleton instance
 export const api = new ApiClient();
 export { ApiClient, ApiError, LocalStorageAdapter };
-export type { StorageAdapter }; 
+export type { StorageAdapter };

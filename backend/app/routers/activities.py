@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
+from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks, Request
 from typing import List, Optional
 from datetime import datetime
 import logging
@@ -9,6 +9,7 @@ from app.models.activity import Activity, ActivityCreate, ActivityUpdate
 from app.models.user import User
 from app.models.membership import MembershipRole, OrganizationContext
 from app.core.database import get_database
+from app.core.responses import create_success_response
 from app.core.dependencies import (
     get_current_active_user, get_organization_context,
     require_org_editor, require_org_viewer, get_common_services, CommonServices
@@ -22,8 +23,9 @@ router = APIRouter(
 )
 
 
-@router.post("/", response_model=Activity)
+@router.post("/")
 async def create_activity(
+    request: Request,
     activity: ActivityCreate,
     background_tasks: BackgroundTasks,
     org_context: OrganizationContext = Depends(require_org_editor),
@@ -57,11 +59,16 @@ async def create_activity(
     # Activities don't affect dashboard stats (dashboard only tracks contacts/deals counts and revenue)
     # No cache invalidation needed
     
-    return activity_obj
+    return create_success_response(
+        data=activity_obj.dict(),
+        message="Activity created successfully",
+        request=request
+    )
 
 
-@router.get("/", response_model=List[Activity])
+@router.get("/")
 async def get_activities(
+    request: Request,
     contact_id: Optional[str] = None,
     deal_id: Optional[str] = None,
     org_context: OrganizationContext = Depends(require_org_viewer),
@@ -77,11 +84,18 @@ async def get_activities(
         query["deal_id"] = deal_id
     
     activities = await db.activities.find(query).sort("created_at", -1).to_list(1000)
-    return [Activity(**activity) for activity in activities]
+    activities_list = [Activity(**activity).dict() for activity in activities]
+    
+    return create_success_response(
+        data=activities_list,
+        message=f"Retrieved {len(activities_list)} activities",
+        request=request
+    )
 
 
-@router.get("/{activity_id}", response_model=Activity)
+@router.get("/{activity_id}")
 async def get_activity(
+    request: Request,
     activity_id: str,
     org_context: OrganizationContext = Depends(require_org_viewer),
     db=Depends(get_database)
@@ -95,11 +109,17 @@ async def get_activity(
     })
     if not activity:
         raise HTTPException(status_code=404, detail="Activity not found")
-    return Activity(**activity)
+    
+    return create_success_response(
+        data=Activity(**activity).dict(),
+        message="Activity retrieved successfully",
+        request=request
+    )
 
 
-@router.put("/{activity_id}", response_model=Activity)
+@router.put("/{activity_id}")
 async def update_activity(
+    request: Request,
     activity_id: str,
     activity: ActivityUpdate,
     background_tasks: BackgroundTasks,
@@ -127,11 +147,17 @@ async def update_activity(
         "id": activity_id,
         "organization_id": organization_id
     })
-    return Activity(**updated_activity)
+    
+    return create_success_response(
+        data=Activity(**updated_activity).dict(),
+        message="Activity updated successfully",
+        request=request
+    )
 
 
 @router.delete("/{activity_id}")
 async def delete_activity(
+    request: Request,
     activity_id: str,
     background_tasks: BackgroundTasks,
     org_context: OrganizationContext = Depends(require_org_editor),
@@ -150,4 +176,8 @@ async def delete_activity(
     # Activities don't affect dashboard stats (dashboard only tracks contacts/deals counts and revenue)
     # No cache invalidation needed
     
-    return {"message": "Activity deleted successfully"}
+    return create_success_response(
+        data={"id": activity_id},
+        message="Activity deleted successfully",
+        request=request
+    )

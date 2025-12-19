@@ -10,6 +10,7 @@ from pymongo.errors import DuplicateKeyError
 
 from ..core.database import get_database
 from ..core.config import settings
+from ..core.responses import create_success_response
 from ..core.security import (
     create_access_token, 
     create_refresh_token,
@@ -72,7 +73,7 @@ logger = logging.getLogger(__name__)
 
 
 @router.get("/providers")
-async def get_oauth_providers():
+async def get_oauth_providers(request: Request):
     """Get available OAuth providers."""
     providers = []
     
@@ -97,11 +98,16 @@ async def get_oauth_providers():
             "icon": "🐦"
         })
     
-    return {"providers": providers}
+    return create_success_response(
+        data={"providers": providers},
+        message="OAuth providers retrieved successfully",
+        request=request
+    )
 
 
-@router.post("/register", response_model=UserResponse)
+@router.post("/register")
 async def register(
+    request: Request,
     user_data: UserCreate, 
     db=Depends(get_database),
     cache_service: CacheService = Depends(get_cache_service)
@@ -186,7 +192,7 @@ async def register(
         # Convert ObjectId to string for the User model (if needed)
         user_doc["_id"] = str(user_doc["_id"])
         user = User(**user_doc)
-        response = UserResponse(
+        response_data = UserResponse(
             id=user_id,
             email=user.email,
             full_name=user.full_name,
@@ -199,13 +205,19 @@ async def register(
             last_login=user.last_login
         )
         
-        return response
+        return create_success_response(
+            data=response_data.dict(),
+            message="User registered successfully. Please check your email to verify your account.",
+            request=request
+        )
         
     except DuplicateKeyError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email already registered"
         )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Registration error: {str(e)}")
         import traceback
@@ -216,8 +228,9 @@ async def register(
         )
 
 
-@router.post("/login", response_model=Token)
+@router.post("/login")
 async def login(
+    request: Request,
     user_credentials: UserLogin, 
     db=Depends(get_database),
     cache_service: CacheService = Depends(get_cache_service)
@@ -275,11 +288,17 @@ async def login(
             token=refresh_token
         )
         
-        return Token(
+        token_data = Token(
             access_token=access_token,
             refresh_token=refresh_token,
             token_type="bearer",
             expires_in=30 * 60  # 30 minutes
+        )
+        
+        return create_success_response(
+            data=token_data.dict(),
+            message="Login successful",
+            request=request
         )
         
     except HTTPException:
@@ -294,17 +313,22 @@ async def login(
 
 @router.post("/forgot-password")
 async def forgot_password(
-    request: PasswordResetRequest, 
+    request: Request,
+    reset_request: PasswordResetRequest, 
     db=Depends(get_database),
     cache_service: CacheService = Depends(get_cache_service)
 ):
     """Request password reset."""
     try:
         # Find user by email
-        user_doc = await db.users.find_one({"email": request.email})
+        user_doc = await db.users.find_one({"email": reset_request.email})
         if not user_doc:
             # Don't reveal if email exists or not
-            return {"message": "If the email exists, a reset link has been sent"}
+            return create_success_response(
+                data=None,
+                message="If the email exists, a reset link has been sent",
+                request=request
+            )
         
         # Convert ObjectId to string for the User model
         user_doc["_id"] = str(user_doc["_id"])
@@ -312,7 +336,11 @@ async def forgot_password(
         
         # Check if user has password auth method
         if AuthMethod.PASSWORD.value not in user.auth_methods:
-            return {"message": "If the email exists, a reset link has been sent"}
+            return create_success_response(
+                data=None,
+                message="If the email exists, a reset link has been sent",
+                request=request
+            )
         
         # Generate reset token
         reset_token = generate_password_reset_token()
@@ -320,31 +348,40 @@ async def forgot_password(
         
         # Send reset email
         email_sent = email_service.send_password_reset_email(
-            request.email,
+            reset_request.email,
             reset_token,
             user.full_name
         )
         
         if not email_sent:
-            logger.warning(f"Failed to send password reset email to {request.email}")
+            logger.warning(f"Failed to send password reset email to {reset_request.email}")
         
-        return {"message": "If the email exists, a reset link has been sent"}
+        return create_success_response(
+            data=None,
+            message="If the email exists, a reset link has been sent",
+            request=request
+        )
         
     except Exception as e:
         logger.error(f"Password reset request error: {str(e)}")
-        return {"message": "If the email exists, a reset link has been sent"}
+        return create_success_response(
+            data=None,
+            message="If the email exists, a reset link has been sent",
+            request=request
+        )
 
 
 @router.post("/reset-password")
 async def reset_password(
-    request: PasswordResetConfirm, 
+    request: Request,
+    reset_confirm: PasswordResetConfirm, 
     db=Depends(get_database),
     cache_service: CacheService = Depends(get_cache_service)
 ):
     """Reset password with token."""
     try:
         # Verify reset token
-        user_id = await verify_password_reset_token_redis(request.token, cache_service)
+        user_id = await verify_password_reset_token_redis(reset_confirm.token, cache_service)
         if not user_id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -360,7 +397,7 @@ async def reset_password(
             )
         
         # Hash new password
-        password_hash = get_password_hash(request.new_password)
+        password_hash = get_password_hash(reset_confirm.new_password)
         
         # Update password
         await db.users.update_one(
@@ -374,7 +411,7 @@ async def reset_password(
         )
         
         # Revoke the reset token
-        await revoke_password_reset_token_redis(request.token, cache_service)
+        await revoke_password_reset_token_redis(reset_confirm.token, cache_service)
         
         # Revoke all refresh tokens for security (Redis and legacy store)
         await cache_service.revoke_refresh_token(user_id)
@@ -389,7 +426,11 @@ async def reset_password(
             user.full_name
         )
         
-        return {"message": "Password reset successfully"}
+        return create_success_response(
+            data=None,
+            message="Password reset successfully",
+            request=request
+        )
         
     except HTTPException:
         raise
@@ -403,7 +444,8 @@ async def reset_password(
 
 @router.post("/change-password")
 async def change_password(
-    request: PasswordChange,
+    request: Request,
+    password_change: PasswordChange,
     current_user: User = Depends(get_current_user),
     db=Depends(get_database),
     cache_service: CacheService = Depends(get_cache_service)
@@ -418,14 +460,14 @@ async def change_password(
             )
         
         # Verify current password
-        if not current_user.password_hash or not verify_password(request.current_password, current_user.password_hash):
+        if not current_user.password_hash or not verify_password(password_change.current_password, current_user.password_hash):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Current password is incorrect"
             )
         
         # Hash new password
-        password_hash = get_password_hash(request.new_password)
+        password_hash = get_password_hash(password_change.new_password)
         
         # Update password
         await db.users.update_one(
@@ -448,7 +490,11 @@ async def change_password(
             current_user.full_name
         )
         
-        return {"message": "Password changed successfully"}
+        return create_success_response(
+            data=None,
+            message="Password changed successfully",
+            request=request
+        )
         
     except HTTPException:
         raise
@@ -462,14 +508,15 @@ async def change_password(
 
 @router.post("/verify-email")
 async def verify_email(
-    request: EmailVerificationConfirm, 
+    request: Request,
+    verification: EmailVerificationConfirm, 
     db=Depends(get_database),
     cache_service: CacheService = Depends(get_cache_service)
 ):
     """Verify email address with token."""
     try:
         # Verify email token
-        user_id = await verify_email_verification_token_redis(request.token, cache_service)
+        user_id = await verify_email_verification_token_redis(verification.token, cache_service)
         if not user_id:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -494,9 +541,13 @@ async def verify_email(
             )
         
         # Revoke the verification token
-        await revoke_email_verification_token_redis(request.token, cache_service)
+        await revoke_email_verification_token_redis(verification.token, cache_service)
         
-        return {"message": "Email verified successfully"}
+        return create_success_response(
+            data=None,
+            message="Email verified successfully",
+            request=request
+        )
         
     except HTTPException:
         raise
@@ -510,17 +561,22 @@ async def verify_email(
 
 @router.post("/resend-verification")
 async def resend_verification(
-    request: EmailVerificationRequest, 
+    request: Request,
+    verification_request: EmailVerificationRequest, 
     db=Depends(get_database),
     cache_service: CacheService = Depends(get_cache_service)
 ):
     """Resend email verification."""
     try:
         # Find user by email
-        user_doc = await db.users.find_one({"email": request.email})
+        user_doc = await db.users.find_one({"email": verification_request.email})
         if not user_doc:
             # Don't reveal if email exists or not
-            return {"message": "If the email exists and is unverified, a verification link has been sent"}
+            return create_success_response(
+                data=None,
+                message="If the email exists and is unverified, a verification link has been sent",
+                request=request
+            )
         
         # Convert ObjectId to string for the User model
         user_doc["_id"] = str(user_doc["_id"])
@@ -528,7 +584,11 @@ async def resend_verification(
         
         # Check if already verified
         if user.is_verified:
-            return {"message": "Email is already verified"}
+            return create_success_response(
+                data=None,
+                message="Email is already verified",
+                request=request
+            )
         
         # Generate verification token
         verification_token = generate_email_verification_token()
@@ -536,24 +596,33 @@ async def resend_verification(
         
         # Send verification email
         email_sent = email_service.send_email_verification_email(
-            request.email,
+            verification_request.email,
             verification_token,
             user.full_name
         )
         
         if not email_sent:
-            logger.warning(f"Failed to send verification email to {request.email}")
+            logger.warning(f"Failed to send verification email to {verification_request.email}")
         
-        return {"message": "If the email exists and is unverified, a verification link has been sent"}
+        return create_success_response(
+            data=None,
+            message="If the email exists and is unverified, a verification link has been sent",
+            request=request
+        )
         
     except Exception as e:
         logger.error(f"Resend verification error: {str(e)}")
-        return {"message": "If the email exists and is unverified, a verification link has been sent"}
+        return create_success_response(
+            data=None,
+            message="If the email exists and is unverified, a verification link has been sent",
+            request=request
+        )
 
 
 # OAuth endpoints
 @router.get("/oauth/{provider}")
 async def oauth_login(
+    request: Request,
     provider: str, 
     redirect_uri: str = None,
     cache_service: CacheService = Depends(get_cache_service)
@@ -581,7 +650,11 @@ async def oauth_login(
         # Get authorization URL
         auth_url = get_authorization_url(oauth_provider, state, redirect_uri)
         
-        return {"authorization_url": auth_url, "state": state}
+        return create_success_response(
+            data={"authorization_url": auth_url, "state": state},
+            message="OAuth authorization URL generated",
+            request=request
+        )
         
     except HTTPException:
         raise
@@ -603,6 +676,7 @@ async def oauth_callback(
     cache_service: CacheService = Depends(get_cache_service)
 ):
     """Handle OAuth callback."""
+    # NOTE: OAuth callbacks redirect to frontend, so we don't wrap these in envelope format
     try:
         # Handle OAuth errors
         if error:
@@ -747,16 +821,17 @@ async def oauth_callback(
         )
 
 
-@router.post("/refresh", response_model=Token)
+@router.post("/refresh")
 async def refresh_token(
-    request: RefreshTokenRequest, 
+    request: Request,
+    refresh_request: RefreshTokenRequest, 
     db=Depends(get_database),
     cache_service: CacheService = Depends(get_cache_service)
 ):
     """Refresh access token."""
     try:
         # First, try to decode the refresh token to get the user ID
-        user_id = verify_refresh_token(request.refresh_token)
+        user_id = verify_refresh_token(refresh_request.refresh_token)
         if not user_id:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -767,7 +842,7 @@ async def refresh_token(
         valid_token = await cache_service.get_refresh_token(user_id=user_id)
 
         # Compare the tokens
-        if not valid_token or valid_token != request.refresh_token:
+        if not valid_token or valid_token != refresh_request.refresh_token:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid or expired refresh token",
@@ -805,13 +880,19 @@ async def refresh_token(
         )
         
         # Also revoke old refresh token from the in-memory store for backward compatibility
-        revoke_refresh_token(request.refresh_token)
+        revoke_refresh_token(refresh_request.refresh_token)
         
-        return Token(
+        token_data = Token(
             access_token=access_token,
             refresh_token=new_refresh_token,
             token_type="bearer",
             expires_in=30 * 60  # 30 minutes
+        )
+        
+        return create_success_response(
+            data=token_data.dict(),
+            message="Token refreshed successfully",
+            request=request
         )
         
     except HTTPException:
@@ -826,6 +907,7 @@ async def refresh_token(
 
 @router.post("/logout", summary="Logout user and invalidate token")
 async def logout(
+    request: Request,
     credentials: HTTPAuthorizationCredentials = Depends(security),
     redis_client = Depends(get_redis_client)
 ):
@@ -847,26 +929,43 @@ async def logout(
         if not jti:
             # If for some reason a token has no JTI, we can't deny it,
             # but we should still let the user log out.
-            return {"message": "Logout successful (token has no jti)"}
+            return create_success_response(
+                data=None,
+                message="Logout successful (token has no jti)",
+                request=request
+            )
 
         # The token is valid, so add its JTI to the denylist.
         # Set the expiration to match the original token's lifetime.
         token_lifetime = settings.JWT_ACCESS_TOKEN_EXPIRE_MINUTES * 60
         await redis_client.set(f"jti_denylist:{jti}", "revoked", ex=token_lifetime)
 
-        return {"message": "Logout successful"}
+        return create_success_response(
+            data=None,
+            message="Logout successful",
+            request=request
+        )
         
     except JWTError:
         # If the token is already invalid (e.g., expired), the user is effectively
         # logged out. We can return a success message.
-        return {"message": "Logout successful (token was already invalid)"}
+        return create_success_response(
+            data=None,
+            message="Logout successful (token was already invalid)",
+            request=request
+        )
     except Exception as e:
         logger.error(f"Logout error: {str(e)}")
-        return {"message": "Logout successful"}  # Always return success
+        return create_success_response(
+            data=None,
+            message="Logout successful",
+            request=request
+        )
 
 
 @router.post("/logout-all")
 async def logout_all(
+    request: Request,
     current_user: User = Depends(get_current_user),
     cache_service: CacheService = Depends(get_cache_service)
 ):
@@ -876,17 +975,28 @@ async def logout_all(
         await cache_service.revoke_refresh_token(current_user.id)
         revoke_all_user_refresh_tokens(current_user.id)
         
-        return {"message": "Logged out from all devices successfully"}
+        return create_success_response(
+            data=None,
+            message="Logged out from all devices successfully",
+            request=request
+        )
         
     except Exception as e:
         logger.error(f"Logout all error: {str(e)}")
-        return {"message": "Logged out from all devices successfully"}  # Always return success
+        return create_success_response(
+            data=None,
+            message="Logged out from all devices successfully",
+            request=request
+        )
 
 
-@router.get("/me", response_model=UserResponse)
-async def get_current_user_info(current_user: User = Depends(get_current_user)):
+@router.get("/me")
+async def get_current_user_info(
+    request: Request,
+    current_user: User = Depends(get_current_user)
+):
     """Get current user information."""
-    return UserResponse(
+    response_data = UserResponse(
         id=current_user.id,
         email=current_user.email,
         full_name=current_user.full_name,
@@ -898,10 +1008,17 @@ async def get_current_user_info(current_user: User = Depends(get_current_user)):
         created_at=current_user.created_at,
         last_login=current_user.last_login
     )
+    
+    return create_success_response(
+        data=response_data.dict(),
+        message="User information retrieved successfully",
+        request=request
+    )
 
 
 @router.post("/cleanup-tokens")
 async def cleanup_tokens(
+    request: Request,
     current_user: User = Depends(get_current_user),
     cache_service: CacheService = Depends(get_cache_service)
 ):
@@ -911,11 +1028,14 @@ async def cleanup_tokens(
         # All authenticated users can cleanup tokens for now
         
         cleanup_stats = await cleanup_expired_tokens_redis(cache_service)
-        return {"message": "Token cleanup completed", "stats": cleanup_stats}
+        return create_success_response(
+            data={"stats": cleanup_stats},
+            message="Token cleanup completed",
+            request=request
+        )
     except Exception as e:
         logger.error(f"Token cleanup error: {str(e)}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Token cleanup failed"
-        ) 
- 
+        )

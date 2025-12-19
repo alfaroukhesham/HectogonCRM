@@ -71,7 +71,8 @@ def create_organization_dict(
     if include_defaults:
         # Ensure settings are included with defaults if not provided
         if "settings" not in org_dict or org_dict["settings"] is None:
-            org_dict["settings"] = copy.deepcopy(DEFAULT_ORG_SETTINGS)
+            # Convert MappingProxyType to dict for deepcopy compatibility
+            org_dict["settings"] = dict(DEFAULT_ORG_SETTINGS)
     
     return org_dict
 

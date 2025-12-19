@@ -1,8 +1,9 @@
 from typing import List, Optional
 import logging
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 
 from app.core.database import get_database
+from app.core.responses import create_success_response
 from app.core.dependencies import (
     get_current_active_user, get_organization_context, require_org_admin,
     get_membership_service, get_cache_service
@@ -29,8 +30,9 @@ async def get_invite_service(
     return InviteService(db, email_service)
 
 
-@router.post("/", response_model=InviteResponse)
+@router.post("/")
 async def create_invite(
+    request: Request,
     invite_data: InviteCreate,
     current_user: User = Depends(get_current_active_user),
     org_context: tuple[str, MembershipRole] = Depends(require_org_admin),
@@ -49,13 +51,17 @@ async def create_invite(
         invite = await invite_service.create_invite(invite_data, current_user.id)
         
         # Convert to response model
-        response = InviteResponse(
+        response_data = InviteResponse(
             **invite.dict(),
             is_expired=invite.is_expired,
             is_usable=invite.is_usable
         )
         
-        return response
+        return create_success_response(
+            data=response_data.dict(),
+            message="Invite created successfully",
+            request=request
+        )
         
     except Exception as e:
         raise HTTPException(
@@ -64,9 +70,10 @@ async def create_invite(
         )
 
 
-@router.get("/", response_model=List[InviteListResponse])
+@router.get("/")
 async def get_organization_invites(
-    status: Optional[InviteStatus] = None,
+    request: Request,
+    invite_status: Optional[InviteStatus] = None,
     org_context: tuple[str, MembershipRole] = Depends(get_organization_context),
     invite_service: InviteService = Depends(get_invite_service)
 ):
@@ -80,11 +87,19 @@ async def get_organization_invites(
             detail="Insufficient permissions to view invites"
         )
     
-    return await invite_service.get_organization_invites(org_id, status)
+    invites = await invite_service.get_organization_invites(org_id, invite_status)
+    invites_data = [i.dict() for i in invites]
+    
+    return create_success_response(
+        data=invites_data,
+        message=f"Retrieved {len(invites_data)} invites",
+        request=request
+    )
 
 
-@router.get("/{invite_id}", response_model=InviteResponse)
+@router.get("/{invite_id}")
 async def get_invite(
+    request: Request,
     invite_id: str,
     org_context: tuple[str, MembershipRole] = Depends(get_organization_context),
     invite_service: InviteService = Depends(get_invite_service)
@@ -113,15 +128,22 @@ async def get_invite(
             detail="You don't have access to this invite"
         )
     
-    return InviteResponse(
+    response_data = InviteResponse(
         **invite.dict(),
         is_expired=invite.is_expired,
         is_usable=invite.is_usable
     )
+    
+    return create_success_response(
+        data=response_data.dict(),
+        message="Invite retrieved successfully",
+        request=request
+    )
 
 
-@router.put("/{invite_id}", response_model=InviteResponse)
+@router.put("/{invite_id}")
 async def update_invite(
+    request: Request,
     invite_id: str,
     invite_data: InviteUpdate,
     org_context: tuple[str, MembershipRole] = Depends(require_org_admin),
@@ -151,15 +173,22 @@ async def update_invite(
             detail="Invite not found"
         )
     
-    return InviteResponse(
+    response_data = InviteResponse(
         **invite.dict(),
         is_expired=invite.is_expired,
         is_usable=invite.is_usable
+    )
+    
+    return create_success_response(
+        data=response_data.dict(),
+        message="Invite updated successfully",
+        request=request
     )
 
 
 @router.post("/{invite_id}/revoke")
 async def revoke_invite(
+    request: Request,
     invite_id: str,
     revoke_data: InviteRevoke,
     current_user: User = Depends(get_current_active_user),
@@ -195,11 +224,16 @@ async def revoke_invite(
             detail="Invite not found"
         )
     
-    return {"message": "Invite revoked successfully"}
+    return create_success_response(
+        data={"id": invite_id},
+        message="Invite revoked successfully",
+        request=request
+    )
 
 
 @router.post("/{invite_id}/resend")
 async def resend_invite(
+    request: Request,
     invite_id: str,
     org_context: tuple[str, MembershipRole] = Depends(require_org_admin),
     invite_service: InviteService = Depends(get_invite_service)
@@ -228,11 +262,16 @@ async def resend_invite(
             detail="Cannot resend invite email"
         )
     
-    return {"message": "Invite email sent successfully"}
+    return create_success_response(
+        data={"id": invite_id},
+        message="Invite email sent successfully",
+        request=request
+    )
 
 
-@router.post("/accept", response_model=dict)
+@router.post("/accept")
 async def accept_invite(
+    request: Request,
     invite_data: InviteAccept,
     current_user: User = Depends(get_current_active_user),
     invite_service: InviteService = Depends(get_invite_service),
@@ -254,10 +293,11 @@ async def accept_invite(
         except Exception as cache_error:
             logger.warning(f"Failed to invalidate membership cache for user {current_user.id} in org {invite.organization_id}: {cache_error}. Invite acceptance succeeded anyway.")
         
-        return {
-            "message": "Invite accepted successfully",
-            "organization_id": invite.organization_id
-        }
+        return create_success_response(
+            data={"organization_id": invite.organization_id},
+            message="Invite accepted successfully",
+            request=request
+        )
         
     except ValueError as e:
         raise HTTPException(
@@ -266,8 +306,9 @@ async def accept_invite(
         )
 
 
-@router.get("/code/{code}", response_model=dict)
+@router.get("/code/{code}")
 async def get_invite_info(
+    request: Request,
     code: str,
     invite_service: InviteService = Depends(get_invite_service),
     db = Depends(get_database)
@@ -292,11 +333,15 @@ async def get_invite_info(
     inviter_data = await db.users.find_one({"_id": invite.invited_by})
     inviter_name = inviter_data["full_name"] if inviter_data else "Unknown"
     
-    return {
-        "organization_name": org_data["name"],
-        "organization_description": org_data.get("description"),
-        "role": invite.target_role,
-        "invited_by": inviter_name,
-        "expires_at": invite.expires_at,
-        "email": invite.email if invite.email else None  # Only show if invite is for specific email
-    } 
+    return create_success_response(
+        data={
+            "organization_name": org_data["name"],
+            "organization_description": org_data.get("description"),
+            "role": invite.target_role,
+            "invited_by": inviter_name,
+            "expires_at": invite.expires_at.isoformat() if invite.expires_at else None,
+            "email": invite.email if invite.email else None  # Only show if invite is for specific email
+        },
+        message="Invite information retrieved successfully",
+        request=request
+    )

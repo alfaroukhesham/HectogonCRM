@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks
+from fastapi import APIRouter, HTTPException, Depends, BackgroundTasks, Request
 from typing import List, Optional
 from datetime import datetime
 
@@ -6,6 +6,7 @@ from app.models.contact import Contact, ContactCreate, ContactUpdate
 from app.models.user import User
 from app.models.membership import MembershipRole, OrganizationContext
 from app.core.database import get_database
+from app.core.responses import create_success_response
 from app.core.dependencies import (
     get_current_active_user, get_organization_context, 
     require_org_editor, require_org_viewer, get_common_services, CommonServices
@@ -19,8 +20,9 @@ router = APIRouter(
 )
 
 
-@router.post("/", response_model=Contact)
+@router.post("/")
 async def create_contact(
+    request: Request,
     contact: ContactCreate,
     background_tasks: BackgroundTasks,
     org_context: OrganizationContext = Depends(require_org_editor),
@@ -39,11 +41,16 @@ async def create_contact(
     # Schedule cache invalidation as background task
     background_tasks.add_task(services.cache.invalidate_dashboard_stats, organization_id)
     
-    return contact_obj
+    return create_success_response(
+        data=contact_obj.dict(),
+        message="Contact created successfully",
+        request=request
+    )
 
 
-@router.get("/", response_model=List[Contact])
+@router.get("/")
 async def get_contacts(
+    request: Request,
     search: Optional[str] = None,
     org_context: OrganizationContext = Depends(require_org_viewer),
     db=Depends(get_database)
@@ -66,11 +73,18 @@ async def get_contacts(
         ]
     
     contacts = await db.contacts.find(query).sort("created_at", -1).to_list(1000)
-    return [Contact(**contact) for contact in contacts]
+    contacts_list = [Contact(**contact).dict() for contact in contacts]
+    
+    return create_success_response(
+        data=contacts_list,
+        message=f"Retrieved {len(contacts_list)} contacts",
+        request=request
+    )
 
 
-@router.get("/{contact_id}", response_model=Contact)
+@router.get("/{contact_id}")
 async def get_contact(
+    request: Request,
     contact_id: str,
     org_context: OrganizationContext = Depends(require_org_viewer),
     db=Depends(get_database)
@@ -84,11 +98,17 @@ async def get_contact(
     })
     if not contact:
         raise HTTPException(status_code=404, detail="Contact not found")
-    return Contact(**contact)
+    
+    return create_success_response(
+        data=Contact(**contact).dict(),
+        message="Contact retrieved successfully",
+        request=request
+    )
 
 
-@router.put("/{contact_id}", response_model=Contact)
+@router.put("/{contact_id}")
 async def update_contact(
+    request: Request,
     contact_id: str,
     contact: ContactUpdate,
     background_tasks: BackgroundTasks,
@@ -116,11 +136,17 @@ async def update_contact(
         "id": contact_id,
         "organization_id": organization_id
     })
-    return Contact(**updated_contact)
+    
+    return create_success_response(
+        data=Contact(**updated_contact).dict(),
+        message="Contact updated successfully",
+        request=request
+    )
 
 
 @router.delete("/{contact_id}")
 async def delete_contact(
+    request: Request,
     contact_id: str,
     background_tasks: BackgroundTasks,
     org_context: OrganizationContext = Depends(require_org_editor),
@@ -140,4 +166,8 @@ async def delete_contact(
     # Schedule cache invalidation as background task
     background_tasks.add_task(services.cache.invalidate_dashboard_stats, organization_id)
     
-    return {"message": "Contact deleted successfully"} 
+    return create_success_response(
+        data={"id": contact_id},
+        message="Contact deleted successfully",
+        request=request
+    )

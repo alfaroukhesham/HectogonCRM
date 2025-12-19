@@ -1,6 +1,6 @@
 {
   "name": "Tiny CRM",
-  "short_name": "TinyCRM",
+  "short_name": "HectogonCRM",
   "description": "A simple CRM application",
   "start_url": "/",
   "display": "standalone",
