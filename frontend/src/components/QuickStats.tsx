@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../utils/api';
 import { useOrganization } from '../hooks/useOrganization';
 
@@ -18,13 +18,7 @@ export const QuickStats: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (currentOrganization) {
-      loadStats();
-    }
-  }, [currentOrganization]);
-
-  const loadStats = async () => {
+  const loadStats = useCallback(async () => {
     try {
       setIsLoading(true);
       setError(null);
@@ -36,7 +30,13 @@ export const QuickStats: React.FC = () => {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (currentOrganization) {
+      loadStats();
+    }
+  }, [currentOrganization, loadStats]);
 
   // Calculate active deals (deals that are not closed won or closed lost)
   const activeDeals = stats
