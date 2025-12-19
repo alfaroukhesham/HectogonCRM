@@ -266,7 +266,7 @@ const Login = () => {
                     aria-describedby={error ? "auth-error" : undefined}
                     value={credentials.email}
                     onChange={handleInputChange}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-gray-900 placeholder-gray-400"
                     placeholder="Enter your email"
                   />
                 </div>
@@ -286,7 +286,7 @@ const Login = () => {
                       aria-describedby={error ? "auth-error" : "password-toggle"}
                       value={credentials.password}
                       onChange={handleInputChange}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent pr-10"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent pr-10 text-gray-900 placeholder-gray-400"
                       placeholder="Enter your password"
                     />
                     <button

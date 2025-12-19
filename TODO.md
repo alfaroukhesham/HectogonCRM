@@ -1,4 +1,4 @@
-# TinyCRM Project TODO List
+# HectogonCRM Project TODO List
 
 ## High-Priority Caching Opportunities (Redis Integration)
 

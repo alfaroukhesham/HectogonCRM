@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 
 from app.models.deal import DealStage
 from app.models.user import User
 from app.models.membership import MembershipRole, OrganizationContext
 from app.core.database import get_database
+from app.core.responses import create_success_response
 from app.core.dependencies import get_current_active_user, get_organization_context, require_org_viewer
 from app.core.redis_client import get_redis_client
 import redis.asyncio as redis
@@ -18,6 +19,7 @@ router = APIRouter(
 
 @router.get("/stats")
 async def get_dashboard_stats(
+    request: Request,
     org_context: OrganizationContext = Depends(require_org_viewer),
     db=Depends(get_database),
     redis_client: redis.Redis = Depends(get_redis_client)
@@ -32,7 +34,11 @@ async def get_dashboard_stats(
     # 2. Try to fetch from cache first
     cached_stats = await redis_client.get(cache_key)
     if cached_stats:
-        return json.loads(cached_stats)  # Return cached data if it exists
+        return create_success_response(
+            data=json.loads(cached_stats),
+            message="Dashboard statistics retrieved from cache",
+            request=request
+        )
     
     # 3. If it's a "cache miss", proceed with the original database query
     try:
@@ -96,6 +102,10 @@ async def get_dashboard_stats(
             # Best-effort cache write; don't fail the request
             pass
         
-        return stats
+        return create_success_response(
+            data=stats,
+            message="Dashboard statistics retrieved successfully",
+            request=request
+        )
     except Exception as e:
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e)) 
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))

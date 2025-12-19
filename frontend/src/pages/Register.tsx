@@ -161,7 +161,7 @@ const Register = () => {
             <span className="text-2xl text-white font-bold">TC</span>
           </div>
           <h1 className="text-3xl font-bold text-gray-900">Create Account</h1>
-          <p className="text-gray-600 mt-2">Join Tiny CRM and start managing your business</p>
+          <p className="text-gray-600 mt-2">Join HectogonCRM and start managing your business</p>
         </div>
 
         {/* Error Message */}
@@ -190,7 +190,7 @@ const Register = () => {
                 required
                 value={formData.full_name}
                 onChange={handleInputChange}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-gray-900 placeholder-gray-400"
                 placeholder="Enter your full name"
               />
             </div>
@@ -208,7 +208,7 @@ const Register = () => {
                 required
                 value={formData.email}
                 onChange={handleInputChange}
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent"
+                className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent text-gray-900 placeholder-gray-400"
                 placeholder="Enter your email address"
               />
             </div>
@@ -227,7 +227,7 @@ const Register = () => {
                   required
                   value={formData.password}
                   onChange={handleInputChange}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent pr-10"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent pr-10 text-gray-900 placeholder-gray-400"
                   placeholder="Create a strong password"
                 />
                 <button
@@ -276,7 +276,7 @@ const Register = () => {
                   required
                   value={confirmPassword}
                   onChange={handleConfirmPasswordChange}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent pr-10"
+                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent pr-10 text-gray-900 placeholder-gray-400"
                   placeholder="Confirm your password"
                 />
                 <button

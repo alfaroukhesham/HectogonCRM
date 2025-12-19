@@ -7,6 +7,13 @@ from .user import User, UserCreate
 from .organization import Organization, OrganizationCreate, OrganizationUpdate
 from .membership import Membership, MembershipCreate, MembershipUpdate, MembershipRole, MembershipStatus
 from .invite import Invite, InviteCreate, InviteUpdate
+from .api_response import (
+    ApiResponse, 
+    ResponseMeta, 
+    ErrorDetail, 
+    PaginatedData, 
+    ApiResponsePaginated
+)
 
 __all__ = [
     # Contact models
@@ -38,4 +45,10 @@ __all__ = [
     "Invite",
     "InviteCreate",
     "InviteUpdate",
+    # API Response envelope models
+    "ApiResponse",
+    "ResponseMeta",
+    "ErrorDetail",
+    "PaginatedData",
+    "ApiResponsePaginated",
 ] 

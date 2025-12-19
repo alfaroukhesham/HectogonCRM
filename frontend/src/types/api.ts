@@ -213,15 +213,58 @@ export interface DashboardStats {
   deals_by_stage: Record<DealStage, number>;
 }
 
-// API response types
-export interface ApiResponse<T> {
-  data: T;
-  message?: string;
+// API Response Envelope types
+export interface ResponseMeta {
+  timestamp: string;
+  version: string;
+  request_id?: string;
 }
 
-export interface ApiError {
+export interface ErrorDetail {
+  code?: string;
+  field?: string;
+  message: string;
+  type?: string;
+}
+
+export interface ApiResponse<T> {
+  success: boolean;
+  data: T | null;
+  message?: string;
+  errors?: ErrorDetail[];
+  meta: ResponseMeta;
+}
+
+export interface PaginatedData<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+}
+
+export interface ApiResponsePaginated<T> extends Omit<ApiResponse<PaginatedData<T>>, 'data'> {
+  data: PaginatedData<T> | null;
+}
+
+// Legacy API error type (for backwards compatibility)
+export interface ApiErrorLegacy {
   detail: string;
   status_code: number;
+}
+
+// Type guard to check if response is an envelope response
+export function isEnvelopeResponse<T>(response: any): response is ApiResponse<T> {
+  return response && typeof response === 'object' && 'success' in response && 'meta' in response;
+}
+
+// Helper to extract data from envelope response
+export function extractData<T>(response: ApiResponse<T>): T {
+  if (!response.success) {
+    const errorMessage = response.message || 'Request failed';
+    throw new Error(errorMessage);
+  }
+  return response.data as T;
 }
 
 // Form data types

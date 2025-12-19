@@ -39,7 +39,9 @@ class Settings:
     DASHBOARD_CACHE_TTL: int = int(os.environ.get('DASHBOARD_CACHE_TTL', '1800'))  # 30 minutes
     
     # API settings
-    API_PREFIX: str = "/api"
+    API_VERSION: str = "v1"
+    API_PREFIX: str = "/api/v1"
+    API_PREFIX_LEGACY: str = "/api"  # Legacy prefix for backward compatibility
     
     # CORS settings
     ALLOWED_ORIGINS: list = [
@@ -76,7 +78,7 @@ class Settings:
     SMTP_USERNAME: str = os.getenv("SMTP_USERNAME", "")
     SMTP_PASSWORD: str = os.getenv("SMTP_PASSWORD", "")
     SMTP_USE_TLS: bool = os.getenv("SMTP_USE_TLS", "true").lower() == "true"
-    FROM_EMAIL: str = os.getenv("FROM_EMAIL", "noreply@tinycrm.com")
+    FROM_EMAIL: str = os.getenv("FROM_EMAIL", "noreply@HectogonCRM.com")
     FROM_NAME: str = os.getenv("FROM_NAME", "Tiny CRM")
     
     # Frontend URL for OAuth redirects and email links

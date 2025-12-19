@@ -4,6 +4,7 @@ import { useNavigation } from '../hooks/useNavigation';
 import { useOrganization } from '../hooks/useOrganization';
 import { navigationRoutes, organizationRoutes } from '../router/routes';
 import { MembershipRole } from '../types';
+import { QuickStats } from './QuickStats';
 
 interface SidebarProps {
   isOpen: boolean;
@@ -89,7 +90,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
             </div>
             <div>
               <h1 className="text-xl font-bold bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-gray-300 bg-clip-text text-transparent">
-                TinyCRM
+                HectogonCRM
               </h1>
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 Customer Management
@@ -151,25 +152,7 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen, onToggle }) => {
           )}
 
           {/* Quick Stats */}
-          <div className="bg-gradient-to-br from-blue-50 to-purple-50 dark:from-blue-900/20 dark:to-purple-900/20 rounded-xl p-4 border border-blue-100 dark:border-blue-800/30">
-            <h3 className="text-sm font-semibold text-gray-900 dark:text-white mb-2">
-              Quick Stats
-            </h3>
-            <div className="space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-gray-600 dark:text-gray-400">Active Deals</span>
-                <span className="font-medium text-blue-600 dark:text-blue-400">12</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-600 dark:text-gray-400">New Contacts</span>
-                <span className="font-medium text-green-600 dark:text-green-400">8</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-gray-600 dark:text-gray-400">Tasks Due</span>
-                <span className="font-medium text-orange-600 dark:text-orange-400">3</span>
-              </div>
-            </div>
-          </div>
+          <QuickStats />
         </div>
 
         {/* Sidebar Footer */}

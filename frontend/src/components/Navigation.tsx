@@ -70,7 +70,7 @@ const Navigation: React.FC = () => {
                   <span className="text-white font-bold text-sm">TC</span>
                 </div>
                 <h1 className="text-xl font-bold bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-gray-300 bg-clip-text text-transparent">
-                  TinyCRM
+                  HectogonCRM
                 </h1>
               </div>
             </div>

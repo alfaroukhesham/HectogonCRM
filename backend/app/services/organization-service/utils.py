@@ -2,7 +2,7 @@
 
 import re
 import uuid
-import copy
+# Note: copy.deepcopy removed - using dict() conversion for MappingProxyType instead
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
 from bson import ObjectId
@@ -71,7 +71,8 @@ def create_organization_dict(
     if include_defaults:
         # Ensure settings are included with defaults if not provided
         if "settings" not in org_dict or org_dict["settings"] is None:
-            org_dict["settings"] = copy.deepcopy(DEFAULT_ORG_SETTINGS)
+            # Convert MappingProxyType to dict for deepcopy compatibility
+            org_dict["settings"] = dict(DEFAULT_ORG_SETTINGS)
     
     return org_dict
 
@@ -163,7 +164,8 @@ def prepare_organization_for_response(org_dict: Dict[str, Any]) -> Dict[str, Any
     
     # Ensure required fields exist
     if "settings" not in org_dict:
-        org_dict["settings"] = copy.deepcopy(DEFAULT_ORG_SETTINGS)
+        # Convert MappingProxyType to dict for compatibility
+        org_dict["settings"] = dict(DEFAULT_ORG_SETTINGS)
     
     return org_dict
 

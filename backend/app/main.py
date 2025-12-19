@@ -6,6 +6,8 @@ import logging
 from app.core.config import settings
 from app.core.database import database
 from app.core.redis_client import init_redis_pool, close_redis_pool, RedisHealthCheck
+from app.core.exception_handlers import register_exception_handlers
+from app.core.responses import create_success_response
 from app.routers import contacts, deals, activities, dashboard, auth, organizations, invites, memberships
 
 
@@ -26,7 +28,7 @@ async def lifespan(app: FastAPI):
     including database and Redis connections.
     """
     # Startup
-    logger.info("TinyCRM API is starting up...")
+    logger.info("HectogonCRM API is starting up...")
     
     try:
         # Initialize MongoDB connection
@@ -42,16 +44,16 @@ async def lifespan(app: FastAPI):
         if not redis_healthy:
             logger.warning("Redis connection check failed, but continuing startup")
         
-        logger.info("TinyCRM API startup completed successfully")
+        logger.info("HectogonCRM API startup completed successfully")
         
     except Exception as e:
-        logger.error(f"Failed to start TinyCRM API: {e}")
+        logger.error(f"Failed to start HectogonCRM API: {e}")
         raise
     
     yield
     
     # Shutdown
-    logger.info("TinyCRM API is shutting down...")
+    logger.info("HectogonCRM API is shutting down...")
     
     try:
         # Close Redis connection pool
@@ -62,21 +64,24 @@ async def lifespan(app: FastAPI):
         await database.close_mongo_connection()
         logger.info("MongoDB connection closed")
         
-        logger.info("TinyCRM API shutdown completed successfully")
+        logger.info("HectogonCRM API shutdown completed successfully")
         
     except Exception as e:
-        logger.error(f"Error during TinyCRM API shutdown: {e}")
+        logger.error(f"Error during HectogonCRM API shutdown: {e}")
 
 
 def create_application() -> FastAPI:
     """Create and configure the FastAPI application."""
     
     app = FastAPI(
-        title="TinyCRM API",
+        title="HectogonCRM API",
         description="A simple CRM API with multi-tenant architecture and OAuth2 authentication",
-        version="2.0.0",
+        version=f"2.0.0-{settings.API_VERSION}",
         lifespan=lifespan
     )
+
+    # Register global exception handlers for envelope responses
+    register_exception_handlers(app)
 
     # Add CORS middleware
     app.add_middleware(
@@ -87,7 +92,7 @@ def create_application() -> FastAPI:
         allow_headers=settings.ALLOWED_HEADERS,
     )
 
-    # Include routers
+    # Include routers with API v1 prefix
     app.include_router(auth.router, prefix=settings.API_PREFIX)
     app.include_router(organizations.router, prefix=settings.API_PREFIX)
     app.include_router(invites.router, prefix=settings.API_PREFIX)
@@ -101,7 +106,10 @@ def create_application() -> FastAPI:
 
     @app.get("/")
     async def root():
-        return {"message": "TinyCRM API", "version": "2.0.0", "status": "running"}
+        return create_success_response(
+            data={"message": "HectogonCRM API", "version": f"2.0.0-{settings.API_VERSION}", "status": "running"},
+            message="API is running"
+        )
     
     @app.get("/redis-info")
     async def redis_info():
@@ -110,10 +118,16 @@ def create_application() -> FastAPI:
         """
         try:
             info = await RedisHealthCheck.get_info()
-            return {"redis_info": info}
+            return create_success_response(
+                data={"redis_info": info},
+                message="Redis information retrieved successfully"
+            )
         except Exception as e:
             logger.error(f"Failed to get Redis info: {e}")
-            return {"error": "Failed to get Redis information", "details": str(e)}
+            return create_success_response(
+                data={"error": "Failed to get Redis information", "details": str(e)},
+                message="Failed to retrieve Redis information"
+            )
 
     @app.get("/health")
     async def health_check():
@@ -153,7 +167,10 @@ def create_application() -> FastAPI:
             health_status["services"]["redis"] = "unhealthy"
             health_status["status"] = "degraded"
         
-        return health_status
+        return create_success_response(
+            data=health_status,
+            message="Health check completed"
+        )
 
     return app
 

@@ -1,5 +1,5 @@
 from typing import List, Optional, TYPE_CHECKING, Any
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 import logging
 from bson import ObjectId
 
@@ -7,6 +7,7 @@ if TYPE_CHECKING:
     from motor.motor_asyncio import AsyncIOMotorDatabase
 
 from app.core.database import get_database
+from app.core.responses import create_success_response
 from app.core.dependencies import (
     get_current_active_user, get_organization_context, require_org_admin,
     get_organization_service, get_membership_service
@@ -25,8 +26,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/organizations", tags=["organizations"])
 
 
-@router.post("/", response_model=OrganizationResponse)
+@router.post("/")
 async def create_organization(
+    request: Request,
     organization_data: OrganizationCreate,
     current_user: User = Depends(get_current_active_user),
     db: Any = Depends(get_database),
@@ -61,17 +63,24 @@ async def create_organization(
                         detail="Failed to create organization."
                     ) from e
         
-        return OrganizationResponse(**organization.dict())
+        return create_success_response(
+            data=OrganizationResponse(**organization.dict()).dict(),
+            message="Organization created successfully",
+            request=request
+        )
         
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
+    except HTTPException:
+        raise
 
 
-@router.get("/", response_model=List[OrganizationMembershipResponse])
+@router.get("/")
 async def get_user_organizations(
+    request: Request,
     current_user: User = Depends(get_current_active_user),
     membership_service: MembershipService = Depends(get_membership_service)
 ):
@@ -89,7 +98,14 @@ async def get_user_organizations(
         if not memberships:
             logger.warning(f"No organizations found for user {current_user.id}")
         
-        return memberships
+        # Convert to list of dicts for serialization
+        memberships_data = [m.dict() for m in memberships]
+        
+        return create_success_response(
+            data=memberships_data,
+            message=f"Retrieved {len(memberships)} organizations",
+            request=request
+        )
         
     except Exception as e:
         logger.error(f"Error loading organizations for user {current_user.id}: {str(e)}")
@@ -102,6 +118,7 @@ async def get_user_organizations(
 
 @router.get("/debug/{user_id}")
 async def debug_user_organizations(
+    request: Request,
     user_id: str,
     db: Any = Depends(get_database)
 ):
@@ -129,21 +146,30 @@ async def debug_user_organizations(
         
         logger.info(f"Found {len(organizations)} organizations for user {user_id}")
         
-        return {
-            "user_exists": user_count > 0,
-            "memberships_count": len(memberships),
-            "organizations_count": len(organizations),
-            "memberships": memberships,
-            "organizations": organizations
-        }
+        return create_success_response(
+            data={
+                "user_exists": user_count > 0,
+                "memberships_count": len(memberships),
+                "organizations_count": len(organizations),
+                "memberships": memberships,
+                "organizations": organizations
+            },
+            message="Debug information retrieved",
+            request=request
+        )
         
     except Exception as e:
         logger.error(f"Debug error: {str(e)}")
-        return {"error": str(e)}
+        return create_success_response(
+            data={"error": str(e)},
+            message="Debug error occurred",
+            request=request
+        )
 
 
-@router.get("/{organization_id}", response_model=OrganizationResponse)
+@router.get("/{organization_id}")
 async def get_organization(
+    request: Request,
     organization_id: str,
     current_user: User = Depends(get_current_active_user),
     org_service: OrganizationService = Depends(get_organization_service),
@@ -165,11 +191,16 @@ async def get_organization(
             detail="Organization not found"
         )
     
-    return OrganizationResponse(**organization.dict())
+    return create_success_response(
+        data=OrganizationResponse(**organization.dict()).dict(),
+        message="Organization retrieved successfully",
+        request=request
+    )
 
 
-@router.put("/{organization_id}", response_model=OrganizationResponse)
+@router.put("/{organization_id}")
 async def update_organization(
+    request: Request,
     organization_id: str,
     organization_data: OrganizationUpdate,
     org_context: OrganizationContext = Depends(require_org_admin),
@@ -183,11 +214,16 @@ async def update_organization(
             detail="Organization not found"
         )
     
-    return OrganizationResponse(**organization.dict())
+    return create_success_response(
+        data=OrganizationResponse(**organization.dict()).dict(),
+        message="Organization updated successfully",
+        request=request
+    )
 
 
 @router.delete("/{organization_id}")
 async def delete_organization(
+    request: Request,
     organization_id: str,
     org_context: OrganizationContext = Depends(require_org_admin),
     org_service: OrganizationService = Depends(get_organization_service)
@@ -200,4 +236,8 @@ async def delete_organization(
             detail="Organization not found"
         )
     
-    return {"message": "Organization deleted successfully"} 
+    return create_success_response(
+        data={"id": organization_id},
+        message="Organization deleted successfully",
+        request=request
+    )
